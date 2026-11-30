@@ -1,0 +1,199 @@
+<style type="text/css">
+    .nr-arturo-code {
+        font-family: Menlo, Consolas, "DejaVu Sans Mono", monospace !important;
+        font-size: 12.5px !important;
+        line-height: 1.45 !important;
+        width: 100% !important;
+        min-height: 220px;
+        padding: 8px 10px;
+        white-space: pre;
+        overflow: auto;
+        tab-size: 2;
+        border: 1px solid #ccc;
+        border-radius: 4px;
+        background: #fbfbfb;
+        resize: vertical;
+    }
+    .nr-arturo-runtime {
+        font-size: 12px;
+        color: #666;
+        margin-top: 4px;
+        min-height: 16px;
+        word-break: break-all;
+    }
+    .nr-arturo-runtime.ok { color: #2e7d32; }
+    .nr-arturo-runtime.err { color: #c62828; }
+</style>
+
+<script type="text/x-red" data-template-name="arturo">
+    <div class="form-row">
+        <label for="node-input-name"><i class="fa fa-tag"></i> 名称</label>
+        <input type="text" id="node-input-name" placeholder="名称">
+    </div>
+
+    <div class="form-row node-input-code-container">
+        <label for="node-input-code"><i class="fa fa-code"></i> Arturo 代码</label>
+        <textarea id="node-input-code" class="nr-arturo-code" rows="14" placeholder="msg\payload: &quot;hello from Arturo&quot;"></textarea>
+    </div>
+
+    <div class="form-row">
+        <label>&nbsp;</label>
+        <span style="font-size:12px;color:#888;">
+            可用变量：<code>msg</code> / <code>flow</code> / <code>global</code> / <code>node</code>；
+            可选：<code>sends</code> / <code>flowSet</code> / <code>globalSet</code> / <code>flowUnset</code> / <code>globalUnset</code>
+        </span>
+    </div>
+
+    <div class="form-row">
+        <label for="node-input-timeout"><i class="fa fa-clock-o"></i> 超时 (ms)</label>
+        <input type="text" id="node-input-timeout" placeholder="10000" style="width:110px;">
+        <span style="font-size:12px;color:#888;margin-left:6px;">超时后强制结束脚本，防止死循环</span>
+    </div>
+
+    <div class="form-row">
+        <label for="node-input-maxConcurrent"><i class="fa fa-tasks"></i> 最大并发</label>
+        <input type="text" id="node-input-maxConcurrent" placeholder="0" style="width:110px;">
+        <span style="font-size:12px;color:#888;margin-left:6px;">0 = 不限制（消息按到达顺序并发执行）</span>
+    </div>
+
+    <div class="form-row">
+        <label for="node-input-binaryPath"><i class="fa fa-cog"></i> Arturo 路径</label>
+        <input type="text" id="node-input-binaryPath" placeholder="留空 = ARTURO_BIN / PATH 上的 arturo；也可填绝对路径" style="width:70%;">
+        <a id="nr-arturo-check" class="red-ui-button red-ui-button-small" style="margin-left:6px;">检测</a>
+        <div class="nr-arturo-runtime" id="nr-arturo-runtime"></div>
+    </div>
+
+    <div class="form-row">
+        <label for="node-input-workdir"><i class="fa fa-folder-open-o"></i> 工作目录</label>
+        <input type="text" id="node-input-workdir" placeholder="留空 = 临时目录（脚本结束后自动删除）" style="width:70%;">
+    </div>
+
+    <div class="form-row">
+        <label>选项</label>
+        <input type="checkbox" id="node-input-enableContext" style="display:inline-block;width:auto;vertical-align:top;">
+        <label for="node-input-enableContext" style="width:auto;margin-left:4px;">注入并回写 flow/global 上下文</label>
+        <br>
+        <input type="checkbox" id="node-input-logPrint" style="display:inline-block;width:auto;vertical-align:top;">
+        <label for="node-input-logPrint" style="width:auto;margin-left:4px;">把脚本 print 的内容写入日志</label>
+        <br>
+        <input type="checkbox" id="node-input-showStatus" style="display:inline-block;width:auto;vertical-align:top;">
+        <label for="node-input-showStatus" style="width:auto;margin-left:4px;">在节点下方显示运行状态/耗时</label>
+    </div>
+</script>
+
+<script type="text/x-red" data-help-name="arturo">
+    <p>用 <b>Arturo</b> 语言处理消息，等价替换 <code>function</code> 节点，但<b>不会阻塞 Node-RED</b>。</p>
+
+    <h3>前置条件</h3>
+    <p>本节点<b>不打包、也不下载</b> Arturo 二进制，它直接使用本机已有的 <code>arturo</code>：
+       查找顺序为 节点 “Arturo 路径” → 环境变量 <code>ARTURO_BIN</code> → <code>PATH</code> 上的
+       <code>arturo</code> → 常见安装位置（<code>~/.arturo/bin</code> 等）。
+       先确认 <code>arturo --version</code> 能跑，或用下面的 “检测” 按钮排查。</p>
+
+    <h3>为什么不会卡住主进程</h3>
+    <p>每条消息都会交给一个独立的 Arturo 子进程执行（先写临时输入文件，执行脚本，再读回 JSON 结果）。
+       整个过程全部是异步的：脚本里的死循环 <b>不会</b> 冻结其它流程，多个脚本可以真正并行运行，
+       脚本崩溃也不会拖垮 Node-RED。超过“超时”时间会被强制杀掉。</p>
+
+    <h3>输入：可以直接使用的变量</h3>
+    <table class="nr-db-table" style="font-size:12px;">
+        <tr><td style="padding:2px 8px;"><code>msg</code></td><td>收到的消息，一个字典（dictionary）</td></tr>
+        <tr><td style="padding:2px 8px;"><code>flow</code></td><td>flow 上下文快照（只读）</td></tr>
+        <tr><td style="padding:2px 8px;"><code>global</code></td><td>global 上下文快照（只读）</td></tr>
+        <tr><td style="padding:2px 8px;"><code>node</code></td><td>本节点信息：<code>id</code> / <code>name</code> / <code>type</code></td></tr>
+    </table>
+
+    <h3>输出：修改 <code>msg</code> 即可</h3>
+    <p>脚本结束时 <code>msg</code> 的值会被发送到输出 1（和 function 节点一样）：</p>
+    <pre>msg\payload: "处理完成"
+msg\topic: "arturo"
+msg\extra: #["sum": 3 + 4]</pre>
+    <ul>
+        <li>赋一个<b>非字典</b>值（字符串/数字/块）时，它会被放进原消息的 <code>payload</code>。</li>
+        <li>赋 <code>msg: null</code> 表示<b>丢弃</b>这条消息（不发送）。</li>
+        <li>想发多条消息 / 发到输出 2，用 <code>sends</code>：
+<pre>'sends ++ #[port: 0 msg: #["payload": "第一条"]]
+'sends ++ #[port: 1 msg: #["payload": "另一条"]]</pre>
+        </li>
+    </ul>
+
+    <h3>上下文写入</h3>
+    <pre>flowSet\counter: 42          ; 写入 flow 上下文
+globalSet\last: "abc"       ; 写入 global 上下文
+'flowUnset ++ "oldKey"      ; 删除 flow 上下文中的键</pre>
+
+    <h3>出错时</h3>
+    <p>脚本报错/超时会被送往输出 2（<code>msg.error</code>：<code>message</code>、<code>line</code>、
+       <code>snippet</code>、<code>details</code>、<code>stdout</code>），同时也会触发 <code>node.error</code>，
+       因此仍可被 Catch 节点捕获。错误行号已换算成编辑器里的行号。</p>
+
+    <h3>类型说明</h3>
+    <p>消息会以 JSON 形式穿越进程边界：<code>Buffer</code>、<code>Date</code>、<code>RegExp</code> 会被自动保留并还原；
+       函数、流对象（stream）等无法传输的内容会被丢弃（调试日志里有提示）；含循环引用的消息会报错。</p>
+
+    <h3>示例</h3>
+    <pre>; 给 payload 加上长度信息
+text: to :string msg\payload
+msg\payload: #["len": size text "upper": upper text]</pre>
+    <p>更多用法见节点包里的 <code>examples/flow.json</code> 与 README。</p>
+</script>
+
+<script type="text/javascript">
+    RED.nodes.registerType('arturo', {
+        category: 'function',
+        color: '#C0D3C5',
+        defaults: {
+            name: { value: '' },
+            code: { value: '' },
+            timeout: { value: 10000, validate: RED.validators.number() },
+            maxConcurrent: { value: 0, validate: RED.validators.number() },
+            binaryPath: { value: '' },
+            workdir: { value: '' },
+            enableContext: { value: true },
+            logPrint: { value: true },
+            showStatus: { value: false }
+        },
+        inputs: 1,
+        outputs: 2,
+        icon: 'function.svg',
+        label: function () {
+            return this.name || 'arturo';
+        },
+        paletteLabel: 'arturo',
+        inputLabels: 'msg',
+        outputLabels: ['结果', '错误'],
+        oneditprepare: function () {
+            var textarea = document.getElementById('node-input-code');
+            if (textarea) {
+                // insert two spaces instead of moving focus when Tab is pressed
+                textarea.addEventListener('keydown', function (evt) {
+                    if (evt.key === 'Tab') {
+                        evt.preventDefault();
+                        var start = this.selectionStart;
+                        var end = this.selectionEnd;
+                        this.value = this.value.substring(0, start) + '  ' + this.value.substring(end);
+                        this.selectionStart = this.selectionEnd = start + 2;
+                    }
+                });
+            }
+
+            var result = $('#nr-arturo-runtime');
+            $('#nr-arturo-check').on('click', function (evt) {
+                evt.preventDefault();
+                result.removeClass('ok err').text('检测中…');
+                $.getJSON('arturo-runtime', { path: $('#node-input-binaryPath').val() })
+                    .done(function (data) {
+                        if (data.ok) {
+                            result.addClass('ok').text('✓ Arturo ' + data.version + ' — ' + data.path + ' (' + data.source + ')');
+                        } else {
+                            var extra = data.attempted && data.attempted.length ? '\n尝试过：\n' + data.attempted.join('\n') : '';
+                            result.addClass('err').text('✗ ' + data.error + extra).css('white-space', 'pre-wrap');
+                        }
+                    })
+                    .fail(function (jqXHR) {
+                        result.addClass('err').text('✗ 请求失败: ' + jqXHR.statusText);
+                    });
+            });
+        }
+    });
+</script>

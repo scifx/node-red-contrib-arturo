@@ -1,0 +1,38 @@
+{
+  "name": "node-red-contrib-arturo",
+  "version": "1.0.0",
+  "description": "Run Arturo language code inside Node-RED — a non-blocking, process-isolated replacement for the function node (uses the Arturo you already have installed).",
+  "keywords": [
+    "node-red",
+    "arturo",
+    "function",
+    "script",
+    "sandbox",
+    "arturo-lang"
+  ],
+  "license": "MIT",
+  "author": "node-red-contrib-arturo contributors",
+  "node-red": {
+    "nodes": {
+      "arturo": "nodes/arturo.js"
+    }
+  },
+  "engines": {
+    "node": ">=16"
+  },
+  "scripts": {
+    "test": "node test/run-tests.js",
+    "test:integration": "node test/integration-node-red.js"
+  },
+  "files": [
+    "nodes",
+    "lib",
+    "examples",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://example.invalid/node-red-contrib-arturo.git"
+  }
+}

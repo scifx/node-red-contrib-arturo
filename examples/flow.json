@@ -1,0 +1,393 @@
+[
+  {
+    "id": "a1b2c3d4e5f60718",
+    "type": "tab",
+    "label": "Arturo 节点示例",
+    "disabled": false,
+    "info": ""
+  },
+  {
+    "id": "ex0001",
+    "type": "inject",
+    "z": "a1b2c3d4e5f60718",
+    "name": "① 文本处理",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "Arturo is a simple, expressive language",
+    "payloadType": "str",
+    "x": 160,
+    "y": 80,
+    "wires": [
+      [
+        "ex0002"
+      ]
+    ]
+  },
+  {
+    "id": "ex0002",
+    "type": "arturo",
+    "z": "a1b2c3d4e5f60718",
+    "name": "① 文本处理",
+    "code": "text: to :string msg\\payload\nmsg\\payload: #[\n    \"text\": text\n    \"upper\": upper text\n    \"length\": size text\n    \"words\": size split.words text\n]",
+    "timeout": 10000,
+    "maxConcurrent": 0,
+    "binaryPath": "",
+    "workdir": "",
+    "enableContext": true,
+    "logPrint": true,
+    "showStatus": false,
+    "wires": [
+      [
+        "ex0003"
+      ],
+      [
+        "ex0003"
+      ]
+    ]
+  },
+  {
+    "id": "ex0003",
+    "type": "debug",
+    "z": "a1b2c3d4e5f60718",
+    "name": "① 文本处理",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "payload",
+    "statusType": "msg",
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "ex0004",
+    "type": "inject",
+    "z": "a1b2c3d4e5f60718",
+    "name": "② 字典与计算",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "{}",
+    "payloadType": "str",
+    "x": 160,
+    "y": 170,
+    "wires": [
+      [
+        "ex0005"
+      ]
+    ]
+  },
+  {
+    "id": "ex0005",
+    "type": "arturo",
+    "z": "a1b2c3d4e5f60718",
+    "name": "② 字典与计算",
+    "code": "person: #[\"name\": \"Ada\" \"age\": 37]\nmsg\\payload: #[\n    \"greeting\": \"Hi \" ++ person\\name\n    \"adult\": person\\age >= 18\n    \"nextYear\": person\\age + 1\n]",
+    "timeout": 10000,
+    "maxConcurrent": 0,
+    "binaryPath": "",
+    "workdir": "",
+    "enableContext": true,
+    "logPrint": true,
+    "showStatus": false,
+    "wires": [
+      [
+        "ex0006"
+      ],
+      [
+        "ex0006"
+      ]
+    ]
+  },
+  {
+    "id": "ex0006",
+    "type": "debug",
+    "z": "a1b2c3d4e5f60718",
+    "name": "② 字典与计算",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "payload",
+    "statusType": "msg",
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "ex0007",
+    "type": "inject",
+    "z": "a1b2c3d4e5f60718",
+    "name": "③ 列表处理 (map)",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "[1,2,3,4,5]",
+    "payloadType": "json",
+    "x": 160,
+    "y": 260,
+    "wires": [
+      [
+        "ex0008"
+      ]
+    ]
+  },
+  {
+    "id": "ex0008",
+    "type": "arturo",
+    "z": "a1b2c3d4e5f60718",
+    "name": "③ 列表处理 (map)",
+    "code": "msg\\payload: map msg\\payload 'n [n * n]",
+    "timeout": 10000,
+    "maxConcurrent": 0,
+    "binaryPath": "",
+    "workdir": "",
+    "enableContext": true,
+    "logPrint": true,
+    "showStatus": false,
+    "wires": [
+      [
+        "ex0009"
+      ],
+      [
+        "ex0009"
+      ]
+    ]
+  },
+  {
+    "id": "ex0009",
+    "type": "debug",
+    "z": "a1b2c3d4e5f60718",
+    "name": "③ 列表处理 (map)",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "payload",
+    "statusType": "msg",
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "ex000a",
+    "type": "inject",
+    "z": "a1b2c3d4e5f60718",
+    "name": "④ 上下文计数器",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "tick",
+    "payloadType": "str",
+    "x": 160,
+    "y": 350,
+    "wires": [
+      [
+        "ex000b"
+      ]
+    ]
+  },
+  {
+    "id": "ex000b",
+    "type": "arturo",
+    "z": "a1b2c3d4e5f60718",
+    "name": "④ 上下文计数器",
+    "code": "count: 1\nif key? flow \"hits\" [\n    count: flow\\hits + 1\n]\nflowSet\\hits: count\nmsg\\payload: #[\"hits\": count]",
+    "timeout": 10000,
+    "maxConcurrent": 0,
+    "binaryPath": "",
+    "workdir": "",
+    "enableContext": true,
+    "logPrint": true,
+    "showStatus": false,
+    "wires": [
+      [
+        "ex000c"
+      ],
+      [
+        "ex000c"
+      ]
+    ]
+  },
+  {
+    "id": "ex000c",
+    "type": "debug",
+    "z": "a1b2c3d4e5f60718",
+    "name": "④ 上下文计数器",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "payload",
+    "statusType": "msg",
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "ex000d",
+    "type": "inject",
+    "z": "a1b2c3d4e5f60718",
+    "name": "⑤ CPU 重活（不阻塞 Node-RED）",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "burn",
+    "payloadType": "str",
+    "x": 160,
+    "y": 440,
+    "wires": [
+      [
+        "ex000e"
+      ]
+    ]
+  },
+  {
+    "id": "ex000e",
+    "type": "arturo",
+    "z": "a1b2c3d4e5f60718",
+    "name": "⑤ CPU 重活（不阻塞 Node-RED）",
+    "code": "i: 0\nwhile [i < 3000000] [i: i + 1]\nmsg\\payload: #[\"iterations\": i]",
+    "timeout": 10000,
+    "maxConcurrent": 0,
+    "binaryPath": "",
+    "workdir": "",
+    "enableContext": true,
+    "logPrint": true,
+    "showStatus": false,
+    "wires": [
+      [
+        "ex000f"
+      ],
+      [
+        "ex000f"
+      ]
+    ]
+  },
+  {
+    "id": "ex000f",
+    "type": "debug",
+    "z": "a1b2c3d4e5f60718",
+    "name": "⑤ CPU 重活（不阻塞 Node-RED）",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "payload",
+    "statusType": "msg",
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "ex0010",
+    "type": "inject",
+    "z": "a1b2c3d4e5f60718",
+    "name": "⑥ 出错演示（走输出 2）",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "boom",
+    "payloadType": "str",
+    "x": 160,
+    "y": 530,
+    "wires": [
+      [
+        "ex0011"
+      ]
+    ]
+  },
+  {
+    "id": "ex0011",
+    "type": "arturo",
+    "z": "a1b2c3d4e5f60718",
+    "name": "⑥ 出错演示（走输出 2）",
+    "code": "a: 10\nb: 0\nmsg\\payload: a / b",
+    "timeout": 10000,
+    "maxConcurrent": 0,
+    "binaryPath": "",
+    "workdir": "",
+    "enableContext": true,
+    "logPrint": true,
+    "showStatus": false,
+    "wires": [
+      [
+        "ex0012"
+      ],
+      [
+        "ex0012"
+      ]
+    ]
+  },
+  {
+    "id": "ex0012",
+    "type": "debug",
+    "z": "a1b2c3d4e5f60718",
+    "name": "⑥ 出错演示（走输出 2）",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "payload",
+    "statusType": "msg",
+    "wires": [
+      []
+    ]
+  }
+]
