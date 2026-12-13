@@ -104,17 +104,28 @@
         <tr><td style="padding:2px 8px;"><code>node</code></td><td>本节点信息：<code>id</code> / <code>name</code> / <code>type</code></td></tr>
     </table>
 
-    <h3>输出：修改 <code>msg</code> 即可</h3>
-    <p>脚本结束时 <code>msg</code> 的值会被发送到输出 1（和 function 节点一样）：</p>
+    <h3>输出：修改 <code>msg</code>，或者 <code>return</code></h3>
+    <p>和 function 节点一样，脚本结束时 <code>msg</code> 的值会被发送到输出 1：</p>
     <pre>msg\payload: "处理完成"
 msg\topic: "arturo"
 msg\extra: #["sum": 3 + 4]</pre>
+    <p>也可以像 function 节点那样 <code>return</code>（默认返回 <code>msg</code>）：</p>
+    <pre>return msg</pre>
+    <pre>; 先复制一份、改完再返回
+data: msg
+data\payload: "well"
+return data</pre>
     <ul>
         <li>输出<b>永远是完整消息</b>，不会只剩 <code>payload</code>：你新建的字典会叠加在原消息之上
             （脚本里写的键优先，<code>_msgid</code>、<code>topic</code>、<code>req</code>/<code>res</code>、
             自定义字段等没动的键都会保留）。</li>
         <li>赋一个<b>非字典</b>值（字符串/数字/块）时，它会被放进<b>原消息</b>的 <code>payload</code>，其它字段保留。</li>
-        <li>赋 <code>msg: null</code> 表示<b>丢弃</b>这条消息（不发送）。</li>
+        <li><code>return &lt;字典&gt;</code> → 作为输出消息（同样是完整消息）；<code>return &lt;字符串/数字/块&gt;</code>
+            → 放进原消息的 <code>payload</code>。</li>
+        <li><code>return null</code>（或 <code>msg: null</code>）表示<b>丢弃</b>这条消息（不发送）。</li>
+        <li><code>return</code> 会<b>立即结束脚本</b>（后面的代码不执行），变量作用域、<code>sends</code>、
+            <code>flowSet</code> 和报错行号都不受影响；不写 <code>return</code> 时就发送脚本结束时的 <code>msg</code>。
+            自己在 <code>function [...]</code> / lambda 里写的 <code>return</code> 仍是 Arturo 原生语义。</li>
         <li>想发多条消息 / 发到输出 2，用 <code>sends</code>：
 <pre>'sends ++ #[port: 0 msg: #["payload": "第一条"]]
 'sends ++ #[port: 1 msg: #["payload": "另一条"]]</pre>

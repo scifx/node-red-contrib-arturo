@@ -3,6 +3,40 @@
 本项目的所有重要变更都记录在这里。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.1.0] - 2026-12-13
+
+### 新增
+
+- **支持 `return`（Node-RED function 节点范式）**。脚本级 `return <值>` 现在可以用了：
+
+  ```arturo
+  return msg
+  ```
+
+  ```arturo
+  data: msg
+  data\payload: "well"
+  return data
+  ```
+
+  - `return <字典>` → 作为输出消息（仍按「完整消息」规则与原消息合并）；
+  - `return <字符串/数字/块>` → 放进原消息的 `payload`；
+  - `return null` → 丢弃这条消息；
+  - **不写 `return`** → 发送脚本结束时的 `msg`，老脚本的行为完全不变；
+  - `return` 会**立即结束脚本**（后面的代码不再执行），也可以写在 `if [...]` / `unless` /
+    `while` / `do` / `try` 这类普通块里做提前返回；
+  - 你自己在 `function [...]`、`$[...]`、`map ... 'n [...]` 等**函数 / lambda 内部**写的
+    `return` 仍然是 Arturo 原生语义，节点不会改写。
+
+  实现方式：Arturo 只在函数内允许 `return`，所以节点在包装层把**脚本级** `return` 改写成
+  内部辅助调用 `__nrReturn`（写入结果并 `exit 0`）。因此变量作用域、`sends`、上下文写入、
+  以及**报错行号都保持不变**（改写不改变行数），也不需要修改 Arturo 运行时。
+
+### 文档与测试
+
+- README、节点内帮助新增 `return` 说明与示例；`examples/flow.json` 增加第 7 个示例（`return` 写法）。
+- `npm test` 增加 return 改写与 return 语义用例（共 43 项）；集成测试增加 return 的 HTTP 用例（共 5 项）。
+
 ## [1.0.1] - 2026-12-13
 
 ### 修复

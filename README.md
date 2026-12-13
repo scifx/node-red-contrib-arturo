@@ -3,7 +3,7 @@
 > 在 Node-RED 里用 [Arturo](https://arturo-lang.io) 语言处理消息的节点 —— 等价替换 `function` 节点，
 > 但脚本运行在**独立的子进程**里，**永远不会阻塞 Node-RED**。
 >
-> **版本**：1.0.1（变更见 [CHANGELOG.md](CHANGELOG.md)）
+> **版本**：1.1.0（变更见 [CHANGELOG.md](CHANGELOG.md)）
 >
 > **前置条件**：本机需要已安装 Arturo（`arturo --version` 能跑）。本节点不打包、也不下载二进制，
 > 默认用 `PATH` 上的 `arturo`，也可用 `ARTURO_BIN` 或节点属性指定绝对路径。
@@ -48,7 +48,7 @@ Node-RED 是**单线程**的。`function` 节点里的代码直接跑在主进�
 * ✅ **超时看门狗（默认关闭）**：默认 `0` = 不限制运行时间；填 `>0` 的毫秒数则超时强制杀掉整个进程组，避免死循环拖死流程
 * ✅ **语法错误秒回**：Arturo VM 在解析失败后会挂住，本节点检测到 parse error 立即终止并报错（约 160 ms 出结果）
 * ✅ **错误行号已换算**：报错时直接显示你在编辑器里写的第几行 + 代码片段
-* ✅ **与 function 节点同构的消息语义**：改 `msg` 就是改输出，**发出去的一定是完整消息**（不会只剩 `payload`）；赋 `null` 丢弃；可发多条 / 多发到输出 2
+* ✅ **与 function 节点同构的消息语义**：`return msg` / `return data` 都能用；改 `msg` 也行；**发出去的一定是完整消息**（不会只剩 `payload`）；`return null` 丢弃；可发多条 / 多发到输出 2
 * ✅ **上下文**：读 `flow` / `global` 快照，写 `flowSet` / `globalSet` / `flowUnset` / `globalUnset`
 * ✅ **类型保真**：`Buffer`、`Date`、`RegExp` 穿越进程边界后自动还原
 * ✅ **兼容 http in/out**：`msg.req` / `msg.res` 会被还原成真实对象，`http response` 节点照常工作
@@ -82,7 +82,7 @@ npm install -g /path/to/node-red-contrib-arturo
 
 ```bash
 cd ~/.node-red
-npm install /path/to/node-red-contrib-arturo-1.0.1.tgz
+npm install /path/to/node-red-contrib-arturo-1.1.0.tgz
 # 重启 node-red 即可
 ```
 
@@ -151,7 +151,7 @@ msg\payload: upper to :string msg\payload
 
 4. Deploy，点 inject 左侧按钮 → debug 面板显示 `HELLO`。
 
-也可以直接导入示例流程：**菜单 → 导入 → 选择 `examples/flow.json`**（包含 6 个可直接运行的例子）。
+也可以直接导入示例流程：**菜单 → 导入 → 选择 `examples/flow.json`**（包含 7 个可直接运行的例子）。
 
 ---
 
@@ -161,7 +161,7 @@ msg\payload: upper to :string msg\payload
 
 | 变量 | 说明 |
 |---|---|
-| `msg` | 收到的消息（字典）。**改它就是改输出** |
+| `msg` | 收到的消息（字典）。**改它就是改输出**，也可以 `return` 别的值 |
 | `flow` | flow 上下文快照（字典，只读） |
 | `global` | global 上下文快照（字典，只读） |
 | `node` | 本节点信息：`node\id`、`node\name`、`node\type` |
@@ -175,17 +175,46 @@ msg\payload: upper to :string msg\payload
 
 ### 输出规则（和 function 节点一致）
 
+方式一：直接改 `msg`（最省事）：
+
 ```arturo
-; 1) 修改 msg → 发到输出 1
 msg\payload: "done"
 msg\topic: "arturo"
+```
 
-; 2) 给 msg 赋一个非字典值 → 自动放进原消息的 payload
-msg: upper "abc"        ; 输出 = 原消息，但 payload = "ABC"
+方式二：`return`（和 function 节点一模一样）：
 
-; 3) 丢弃这条消息（不发送）
+```arturo
+msg\payload: "done"
+return msg
+```
+
+```arturo
+data: msg
+data\payload: "well"
+return data
+```
+
+```arturo
+; 丢弃这条消息（不发送）
+return null
+
+; 或者
 msg: null
 ```
+
+**`return` 的规则：**
+
+* `return <字典>` → 作为输出消息（仍然是**完整消息**：以原消息为底合并，`_msgid`、`req`/`res` 等都在）；
+* `return <字符串/数字/块>` → 放进原消息的 `payload`；
+* `return null` → 丢弃这条消息（不发送）；
+* **不写 `return`** → 用脚本结束时的 `msg`（老写法完全不受影响）；
+* `return` 会**立即结束脚本**：它后面的代码不再执行，但变量作用域、`sends`、`flowSet` 和报错行号都不受影响；
+* `return` 用在 `if [...]` / `unless` / `while` / `do` / `try` 这些普通块里也能提前结束脚本；
+* 你自己在 `function [...]`、`$[...]`、`map ... 'n [...]` 这类**函数/lambda 里**写的 `return` 仍然是 Arturo 原生语义（只返回那个函数），节点不会改写它。
+
+> Arturo 本身只在函数里允许 `return`；本节点会把**脚本级**的 `return` 改写成内部辅助调用，
+> 所以你在节点里写的 `return msg` 能按函数节点的方式工作。
 
 **输出的永远是完整消息，不会只剩 `msg.payload`：**
 
@@ -288,7 +317,7 @@ msg\other: #["__nrArturoType": "buffer" "base64": encode "hello"]
 
 ## 示例
 
-`examples/flow.json` 里的 6 个例子（都已实测跑通）：
+`examples/flow.json` 里的 7 个例子（都已实测跑通）：
 
 ```arturo
 ; ① 文本处理
@@ -317,6 +346,11 @@ msg\payload: #["iterations": i]
 a: 10
 b: 0
 msg\payload: a / b
+
+; ⑦ return 写法（和 function 节点一样）
+data: msg
+data\payload: #["returned": true "upper": upper to :string data\payload]
+return data
 ```
 
 更多（已验证的）片段：
@@ -388,8 +422,9 @@ msg 到达
 |---|---|
 | `msg.payload = x` | `msg\payload: x` |
 | `delete msg.x` | `msg\x: null`（置空；如需删除键用 `'flowUnset` 那类列表语义见文档） |
-| `return msg;` | 直接改 `msg`，脚本结束自动发送（发的始终是完整消息） |
-| `return null;` | `msg: null` |
+| `return msg;` | `return msg`（或直接改 `msg`，脚本结束自动发送） |
+| `return null;` | `return null`（或 `msg: null`） |
+| `return data;` | `return data`（发出去的仍是完整消息） |
 | `node.send([[m1],[m2]])` | `'sends ++ #[port: 0 msg: …]` |
 | `flow.get/set` | `flow\key` / `flowSet\key` |
 | `node.error(err, msg)` | 脚本抛错 / 超时自动触发 |
@@ -406,11 +441,11 @@ msg 到达
 ```bash
 cd node-red-contrib-arturo
 
-# 引擎测试（29 项）：输出规则 / 超时解析（不需要 Arturo）
-#   + examples/flow.json 全部 6 个示例、完整消息、超时、上下文、类型保真（需要 Arturo）
+# 引擎测试（43 项）：输出规则 / return 改写 / 超时解析（不需要 Arturo）
+#   + examples/flow.json 全部示例、return 语义、完整消息、超时、上下文、类型保真（需要 Arturo）
 ARTURO_BIN=/path/to/arturo npm test        # 不设 ARTURO_BIN 时也能跑，只是跳过需要 Arturo 的那部分
 
-# 真实 Node-RED 端到端测试（4 项）：自动起一个临时 Node-RED，部署 HTTP 流程后逐项断言
+# 真实 Node-RED 端到端测试（5 项）：自动起一个临时 Node-RED，部署 HTTP 流程后逐项断言
 npm install node-red                       # 只有集成测试需要
 ARTURO_BIN=/path/to/arturo npm run test:integration
 ```
@@ -421,7 +456,7 @@ ARTURO_BIN=/path/to/arturo npm run test:integration
 本机实测结果（Node 22 / Linux x64 / Node-RED 5.0.10 / Arturo 0.10.1-dev+43）：
 
 ```
-29/29 passed  (engine)      4/4 passed  (real Node-RED)
+43/43 passed  (engine)      5/5 passed  (real Node-RED)
 ```
 
 ---
@@ -468,7 +503,7 @@ node-red-contrib-arturo/
 ├── lib/message.js               输出消息规则（始终完整消息）、req/res 快照与还原
 ├── lib/binary.js                运行时查找与探测（节点设置 / ARTURO_BIN / PATH / 常见安装位置）
 ├── lib/limiter.js               并发信号量
-├── examples/flow.json           可直接导入的示例流程（6 个）
+├── examples/flow.json           可直接导入的示例流程（7 个）
 ├── test/run-tests.js            `npm test`：输出规则 + 超时 + 真实 Arturo 引擎测试
 ├── test/integration-node-red.js `npm run test:integration`：临时真实 Node-RED 端到端测试
 ├── CHANGELOG.md                 更新日志
@@ -477,7 +512,7 @@ node-red-contrib-arturo/
 
 ## 更新日志
 
-见 [CHANGELOG.md](CHANGELOG.md)。当前版本 **1.0.1**（默认超时 `0` = 不限制、输出始终是完整消息）。
+见 [CHANGELOG.md](CHANGELOG.md)。当前版本 **1.1.0**（默认超时 `0` = 不限制、输出始终是完整消息、支持 `return`）。
 
 ## 许可
 

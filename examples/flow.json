@@ -389,5 +389,71 @@
     "wires": [
       []
     ]
+  },
+  {
+    "id": "ex0013",
+    "type": "inject",
+    "z": "a1b2c3d4e5f60718",
+    "name": "⑦ return 写法",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "arturo is nice",
+    "payloadType": "str",
+    "x": 160,
+    "y": 620,
+    "wires": [
+      [
+        "ex0014"
+      ]
+    ]
+  },
+  {
+    "id": "ex0014",
+    "type": "arturo",
+    "z": "a1b2c3d4e5f60718",
+    "name": "⑦ return 写法",
+    "code": "data: msg\ndata\\payload: #[\n    \"returned\": true\n    \"upper\": upper to :string data\\payload\n]\nreturn data",
+    "timeout": 0,
+    "maxConcurrent": 0,
+    "binaryPath": "",
+    "workdir": "",
+    "enableContext": true,
+    "logPrint": true,
+    "showStatus": false,
+    "x": 380,
+    "y": 620,
+    "wires": [
+      [
+        "ex0015"
+      ],
+      [
+        "ex0015"
+      ]
+    ]
+  },
+  {
+    "id": "ex0015",
+    "type": "debug",
+    "z": "a1b2c3d4e5f60718",
+    "name": "⑦ return 写法",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "payload",
+    "statusType": "msg",
+    "x": 600,
+    "y": 620,
+    "wires": []
   }
 ]

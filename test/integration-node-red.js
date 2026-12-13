@@ -101,6 +101,11 @@ function buildFlow({ arturoPath }) {
     arturo('slow', 'pause 1200\nmsg\\payload: #["slept": true]', 0, [['slow-resp'], ['slow-resp']]),
     resp('slow'),
 
+    httpIn('ret', '/ret'),
+    arturo('ret', 'data: msg\ndata\\payload: #["returned": true]\nreturn data', 0, [['ret-fn'], ['ret-resp']]),
+    fn('ret', 'msg.payload = { keys: Object.keys(msg).sort(), payload: msg.payload, hasReq: !!msg.req, hasRes: !!msg.res, hasMsgId: !!msg._msgid };\nreturn msg;'),
+    resp('ret'),
+
     httpIn('loop', '/loop'),
     arturo('loop', 'while [true] []', 400, [['loop-resp'], ['loop-fn']]),
     fn('loop', 'msg.payload = { kind: msg.error && msg.error.kind, topic: msg.topic || null, hasMsgId: !!msg._msgid, hasRes: !!msg.res };\nreturn msg;'),
@@ -226,6 +231,18 @@ async function main() {
       const body = JSON.parse(res.body);
       assert.deepStrictEqual(body.payload, { fresh: true });
       assert.strictEqual(body.topic, 'arturo');
+      assert.ok(body.keys.includes('_msgid'), 'keeps _msgid: ' + body.keys.join(','));
+      assert.ok(body.keys.includes('req'), 'keeps req');
+      assert.ok(body.keys.includes('res'), 'keeps res');
+      assert.strictEqual(body.hasReq, true);
+      assert.strictEqual(body.hasRes, true);
+    });
+
+    await check('return (function-node paradigm) works through http in/out', async () => {
+      const res = await request(port, '/ret');
+      assert.strictEqual(res.status, 200);
+      const body = JSON.parse(res.body);
+      assert.deepStrictEqual(body.payload, { returned: true });
       assert.ok(body.keys.includes('_msgid'), 'keeps _msgid: ' + body.keys.join(','));
       assert.ok(body.keys.includes('req'), 'keeps req');
       assert.ok(body.keys.includes('res'), 'keeps res');

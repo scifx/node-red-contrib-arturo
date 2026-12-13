@@ -244,6 +244,12 @@ module.exports = function (RED) {
         .then(async ({ result, encMsg }) => {
           const out = result.out || {};
 
+          // `return <value>` (like a function node) wins over msg; it is absent
+          // when the script did not return anything.
+          const returned = out.returned;
+          const hasReturn = !!(returned && typeof returned === 'object' && returned.has === true);
+          const resultValue = hasReturn ? returned.value : out.msg;
+
           if (node.logPrint && result.stdout && result.stdout.trim()) {
             node.log(result.stdout.replace(/\s+$/, ''));
           }
@@ -276,7 +282,7 @@ module.exports = function (RED) {
               if (m) groups[port].push(restoreOpaque(m, msg, encMsg.badKeys));
             }
           } else {
-            const m = normalizeMessage(out.msg, encMsg.value, msg);
+            const m = normalizeMessage(resultValue, encMsg.value, msg);
             if (m) groups[0].push(restoreOpaque(m, msg, encMsg.badKeys));
           }
 

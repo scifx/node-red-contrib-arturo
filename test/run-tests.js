@@ -17,6 +17,7 @@ const EventEmitter = require('events');
 const path = require('path');
 
 const { normalizeMessage } = require('../lib/message');
+const { rewriteReturns } = require('../lib/wrapper');
 const { encode } = require('../lib/serialize');
 const { detectBinary } = require('../lib/binary');
 
@@ -214,6 +215,42 @@ async function unitTests() {
     assert.strictEqual(makeNode({ timeout: '2500' }).timeout, 2500);
     assert.strictEqual(makeNode({ timeout: 400 }).timeout, 400);
   });
+
+  section('return rewriting (no Arturo needed)');
+
+  await test('a trailing return is rewritten, everything else is left alone', () => {
+    assert.strictEqual(rewriteReturns('msg\\payload: 1\nreturn msg'), 'msg\\payload: 1\n__nrReturn msg');
+    assert.strictEqual(
+      rewriteReturns('data: msg\ndata\\payload: "well"\nreturn data'),
+      'data: msg\ndata\\payload: "well"\n__nrReturn data'
+    );
+    assert.strictEqual(rewriteReturns('return'), '__nrReturn null');
+    assert.strictEqual(rewriteReturns('return #[\n  "a": 1\n]'), '__nrReturn #[\n  "a": 1\n]');
+  });
+
+  await test('return inside a plain block is rewritten too', () => {
+    assert.strictEqual(rewriteReturns('if a [\n    return msg\n]'), 'if a [\n    __nrReturn msg\n]');
+    assert.strictEqual(rewriteReturns('unless a [ return null ]'), 'unless a [ __nrReturn null ]');
+  });
+
+  await test('strings, comments and identifiers are never touched', () => {
+    assert.strictEqual(rewriteReturns('print "please return later"'), 'print "please return later"');
+    assert.strictEqual(rewriteReturns('; return msg'), '; return msg');
+    assert.strictEqual(rewriteReturns('returned: 1'), 'returned: 1');
+    assert.strictEqual(rewriteReturns('return: 5'), 'return: 5');
+    assert.strictEqual(rewriteReturns('msg\\payload: {"action": "return msg"}'), 'msg\\payload: {"action": "return msg"}');
+  });
+
+  await test('a return that belongs to a user function / lambda is left alone', () => {
+    assert.strictEqual(rewriteReturns('f: function [x][ return x * 2 ]'), 'f: function [x][ return x * 2 ]');
+    assert.strictEqual(rewriteReturns("map x 'n [ return n ]"), "map x 'n [ return n ]");
+    assert.strictEqual(rewriteReturns('loop 1..3 \'i [ return i ]'), 'loop 1..3 \'i [ return i ]');
+  });
+
+  await test('rewriting never changes the line count', () => {
+    const code = 'a: 1\n\nif a [\n    return msg\n]\n';
+    assert.strictEqual(rewriteReturns(code).split('\n').length, code.split('\n').length);
+  });
 }
 
 // ------------------------------------------------------- engine: real Arturo
@@ -265,6 +302,9 @@ async function engineTests(binary) {
         assert.strictEqual(errMsg._msgid, 'msg-5', 'output 2 keeps the whole message');
         assert.strictEqual(errMsg.payload, 'boom');
         assert.ok(err instanceof Error, 'the error must also be reported (done(err))');
+      } else if (i === 6) {
+        assert.deepStrictEqual(out.payload, { returned: true, upper: 'ARTURO IS NICE' });
+        assert.strictEqual(out._msgid, 'msg-6', 'return still emits a complete message');
       }
     });
   }
@@ -383,6 +423,78 @@ async function engineTests(binary) {
     });
     assert.ok(groups[0][0].other instanceof Date);
     assert.strictEqual(groups[0][0].other.toISOString(), when.toISOString());
+  });
+
+
+  section(`return semantics on real Arturo (${binary.version})`);
+
+  await test('return msg (the function-node paradigm)', async () => {
+    const { groups } = await send(makeNode({ code: 'msg\\payload: "y"\nreturn msg', binaryPath: binary.path }), {
+      _msgid: 'r1',
+      payload: 'x',
+    });
+    assert.strictEqual(groups[0][0].payload, 'y');
+    assert.strictEqual(groups[0][0]._msgid, 'r1');
+  });
+
+  await test('data: msg / data\\payload / return data', async () => {
+    const code = 'data: msg\ndata\\payload: "well"\nreturn data';
+    const { groups } = await send(makeNode({ code, binaryPath: binary.path }), { _msgid: 'r2', payload: 'x' });
+    assert.strictEqual(groups[0][0].payload, 'well');
+    assert.strictEqual(groups[0][0]._msgid, 'r2');
+  });
+
+  await test('return a fresh dictionary -> still a complete message', async () => {
+    const { groups } = await send(makeNode({ code: 'return #["payload": "fresh"]', binaryPath: binary.path }), {
+      _msgid: 'r3',
+      payload: 'x',
+      topic: 'keep',
+    });
+    assert.strictEqual(groups[0][0].payload, 'fresh');
+    assert.strictEqual(groups[0][0].topic, 'keep');
+  });
+
+  await test('return null drops the message, return <scalar> becomes payload', async () => {
+    const dropped = await send(makeNode({ code: 'return null', binaryPath: binary.path }), { _msgid: 'r4', payload: 'x' });
+    assert.deepStrictEqual(dropped.groups, [[], []]);
+
+    const scalar = await send(makeNode({ code: 'return upper "abc"', binaryPath: binary.path }), { _msgid: 'r5', payload: 'x' });
+    assert.strictEqual(scalar.groups[0][0].payload, 'ABC');
+  });
+
+  await test('an early return inside if stops the script', async () => {
+    const code = 'if true [\n    return #["payload": "early"]\n]\nmsg\\payload: "late"';
+    const { groups } = await send(makeNode({ code, binaryPath: binary.path }), { _msgid: 'r6', payload: 'x' });
+    assert.strictEqual(groups[0][0].payload, 'early');
+  });
+
+  await test('a user function keeps its own return', async () => {
+    const code = 'f: function [x][\n    return x * 2\n]\nmsg\\payload: f 21';
+    const { groups } = await send(makeNode({ code, binaryPath: binary.path }), { _msgid: 'r7', payload: 0 });
+    assert.strictEqual(groups[0][0].payload, 42);
+  });
+
+  await test('sends and context writes still work next to a return', async () => {
+    const node = makeNode({
+      code: '\'sends ++ #[port: 0 msg: #["payload": "s"]]\nreturn msg',
+      enableContext: true,
+      binaryPath: binary.path,
+    });
+    const { groups } = await send(node, { _msgid: 'r8', payload: 'x' });
+    assert.strictEqual(groups[0][0].payload, 's');
+
+    const ctxNode = makeNode({ code: 'flowSet\\k: 7\nreturn msg', enableContext: true, binaryPath: binary.path });
+    await send(ctxNode, { _msgid: 'r9', payload: 'x' });
+    assert.strictEqual(ctxNode.flowStore.get('k'), 7);
+  });
+
+  await test('return rewrites do not shift error line numbers', async () => {
+    const { groups } = await send(makeNode({ code: 'msg\\payload: "ok"\nx: 1 / 0', binaryPath: binary.path }), {
+      _msgid: 'r10',
+      payload: 'x',
+    });
+    assert.strictEqual(groups[1][0].error.kind, 'runtime');
+    assert.strictEqual(groups[1][0].error.line, 2);
   });
 
   await test('syntax errors are reported quickly, with the editor line number', async () => {
