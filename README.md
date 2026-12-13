@@ -3,6 +3,8 @@
 > 在 Node-RED 里用 [Arturo](https://arturo-lang.io) 语言处理消息的节点 —— 等价替换 `function` 节点，
 > 但脚本运行在**独立的子进程**里，**永远不会阻塞 Node-RED**。
 >
+> **版本**：1.0.1（变更见 [CHANGELOG.md](CHANGELOG.md)）
+>
 > **前置条件**：本机需要已安装 Arturo（`arturo --version` 能跑）。本节点不打包、也不下载二进制，
 > 默认用 `PATH` 上的 `arturo`，也可用 `ARTURO_BIN` 或节点属性指定绝对路径。
 
@@ -31,7 +33,7 @@ Node-RED 是**单线程**的。`function` 节点里的代码直接跑在主进�
 
 | | function 节点 | arturo 节点 |
 |---|---|---|
-| 死循环 / 重 CPU 脚本 | 卡死整个 Node-RED | 只占一个子进程，超时后被杀 |
+| 死循环 / 重 CPU 脚本 | 卡死整个 Node-RED | 只占一个子进程（可设置超时杀掉） |
 | 并行度 | 无（单线程排队） | 真并行，可配置并发上限 |
 | 脚本崩溃 | 可能影响运行时 | 只影响这一条消息 |
 | 语言 | JavaScript | Arturo |
@@ -43,10 +45,10 @@ Node-RED 是**单线程**的。`function` 节点里的代码直接跑在主进�
 
 * ✅ **不阻塞**：脚本在子进程里跑，事件循环始终空闲（实测：3 个重 CPU 脚本并行时，事件循环最大延迟 **2 ms**）
 * ✅ **真并行**：多条消息同时执行，可设置最大并发数
-* ✅ **超时看门狗**：默认 10 s，超时强制杀掉整个进程组，避免死循环拖死流程
+* ✅ **超时看门狗（默认关闭）**：默认 `0` = 不限制运行时间；填 `>0` 的毫秒数则超时强制杀掉整个进程组，避免死循环拖死流程
 * ✅ **语法错误秒回**：Arturo VM 在解析失败后会挂住，本节点检测到 parse error 立即终止并报错（约 160 ms 出结果）
 * ✅ **错误行号已换算**：报错时直接显示你在编辑器里写的第几行 + 代码片段
-* ✅ **与 function 节点同构的消息语义**：改 `msg` 就是改输出；赋 `null` 丢弃；可发多条 / 多发到输出 2
+* ✅ **与 function 节点同构的消息语义**：改 `msg` 就是改输出，**发出去的一定是完整消息**（不会只剩 `payload`）；赋 `null` 丢弃；可发多条 / 多发到输出 2
 * ✅ **上下文**：读 `flow` / `global` 快照，写 `flowSet` / `globalSet` / `flowUnset` / `globalUnset`
 * ✅ **类型保真**：`Buffer`、`Date`、`RegExp` 穿越进程边界后自动还原
 * ✅ **兼容 http in/out**：`msg.req` / `msg.res` 会被还原成真实对象，`http response` 节点照常工作
@@ -80,7 +82,7 @@ npm install -g /path/to/node-red-contrib-arturo
 
 ```bash
 cd ~/.node-red
-npm install /path/to/node-red-contrib-arturo-1.0.0.tgz
+npm install /path/to/node-red-contrib-arturo-1.0.1.tgz
 # 重启 node-red 即可
 ```
 
@@ -185,6 +187,14 @@ msg: upper "abc"        ; 输出 = 原消息，但 payload = "ABC"
 msg: null
 ```
 
+**输出的永远是完整消息，不会只剩 `msg.payload`：**
+
+* 脚本结束时 `msg` 是字典 → 它就是输出消息；如果它是你新建的字典，会**叠加在原消息之上**
+  （你写的键优先，原消息里你没动的键 —— `_msgid`、`topic`、`req`/`res`、自定义字段 —— 都会保留），
+  所以 `msg: #["payload": "x"]` 也不会把整条消息缩成一个 payload；
+* 脚本结束时 `msg` 是字符串/数字/块等非字典值 → 它被放进**原消息**的 `payload`，其它字段照旧保留；
+* 出错/超时走输出 2 时，发出去的同样是**完整原消息** + `msg.error`。
+
 发多条消息 / 发到输出 2：
 
 ```arturo
@@ -194,6 +204,7 @@ msg: null
 ```
 
 只要 `sends` 非空，就只按 `sends` 发送（顺序保持一致），`msg` 本身不再自动发送。
+`sends` 里的每条消息同样是**完整消息**（以原消息为底，用你写的键覆盖），不会只剩你写的那几个键。
 
 ### 上下文
 
@@ -219,8 +230,8 @@ globalSet\lastSeen: to :string now
 
 脚本出错 / 超时，会同时：
 
-* 调用 `node.error(...)`（**Catch 节点可以捕获**），节点下方显示红色状态；
-* 把消息发到**输出 2**，其中 `msg.error` 形如：
+* 把**完整原消息**（`_msgid`、`topic`、自定义字段…… 一个不少，不会只剩 `payload`）发到**输出 2**，
+  并挂上一个 `msg.error`：
 
 ```json
 {
@@ -233,6 +244,9 @@ globalSet\lastSeen: to :string now
   "stdout": "脚本 print 的内容"
 }
 ```
+
+* 调用 `node.error(...)`（**Catch 节点可以捕获**），节点下方显示红色状态；错误消息会**先**发到输出 2，
+  再触发 `node.error`，所以 Catch 节点里一定拿得到那条消息。
 
 ### 类型是怎么穿越进程边界的
 
@@ -262,7 +276,7 @@ msg\other: #["__nrArturoType": "buffer" "base64": encode "hello"]
 
 | 选项 | 默认 | 说明 |
 |---|---|---|
-| 超时 (ms) | `10000` | 超时后杀掉脚本进程组，消息走错误分支 |
+| 超时 (ms) | `0` | `0` = 不限制运行时间；填 `>0` 的毫秒数则超时后杀掉脚本进程组，消息走错误分支 |
 | 最大并发 | `0` | `0` = 不限（消息按到达顺序并发执行）；设为 `8` 这类值可削峰 |
 | Arturo 路径 | 空 | 空 = 自动查找；可填绝对路径或 PATH 上的命令名 |
 | 工作目录 | 空 | 空 = 用临时目录（脚本结束自动删除）；填了则脚本里的相对路径相对它解析 |
@@ -347,7 +361,8 @@ msg 到达
   └─ 还原 msg → node.send() → done()
 ```
 
-* 子进程以 `detached` 方式启动，超时时用 `process.kill(-pid)` 杀掉**整个进程组**（含脚本派生的子进程）；
+* 子进程以 `detached` 方式启动；设置了超时（`>0`）时，超时用 `process.kill(-pid)` 杀掉**整个进程组**（含脚本派生的子进程）；
+  超时为 `0`（默认）时不启动看门狗，脚本可以一直跑；
 * 临时文件在 `os.tmpdir()/node-red-arturo-*`，用完即删；
 * stdout/stderr 各截断到 1 MB，防止日志把内存打爆。
 
@@ -359,7 +374,7 @@ msg 到达
 | 100 条并发 | 392 ms（≈ 255 msg/s） |
 | 3 个重 CPU 脚本并行时事件循环最大延迟 | **2 ms**（20 ms 定时器持续正常触发） |
 | 4 个 `pause 600` 脚本并行 | 621 ms（≈ 一个脚本的耗时，说明真并行） |
-| 死循环 `while [true]` + 超时 400 ms | 404 ms 被杀，报 `timeout` |
+| 死循环 `while [true]` + 超时 400 ms | 404 ms 被杀，报 `timeout`（超时默认 `0` = 不杀） |
 | 语法错误 | 162 ms 报 `syntax`（不会等到超时） |
 
 > 吞吐能力受限于进程启动 + 两次 JSON 落盘。若你要每秒上万条，本节点不是最优解
@@ -373,7 +388,7 @@ msg 到达
 |---|---|
 | `msg.payload = x` | `msg\payload: x` |
 | `delete msg.x` | `msg\x: null`（置空；如需删除键用 `'flowUnset` 那类列表语义见文档） |
-| `return msg;` | 直接改 `msg`，脚本结束自动发送 |
+| `return msg;` | 直接改 `msg`，脚本结束自动发送（发的始终是完整消息） |
 | `return null;` | `msg: null` |
 | `node.send([[m1],[m2]])` | `'sends ++ #[port: 0 msg: …]` |
 | `flow.get/set` | `flow\key` / `flowSet\key` |
@@ -386,24 +401,27 @@ msg 到达
 
 ## 测试
 
-测试需要本机已装好 Arturo（`arturo --version` 能跑），否则测试会直接提示如何安装。
+测试分两组，都**不依赖任何第三方包**：
 
 ```bash
 cd node-red-contrib-arturo
 
-# 引擎测试（20 项：并行、超时、错误映射、类型保真、非阻塞证明…）
-npm test
+# 引擎测试（29 项）：输出规则 / 超时解析（不需要 Arturo）
+#   + examples/flow.json 全部 6 个示例、完整消息、超时、上下文、类型保真（需要 Arturo）
+ARTURO_BIN=/path/to/arturo npm test        # 不设 ARTURO_BIN 时也能跑，只是跳过需要 Arturo 的那部分
 
-# 真实 Node-RED 端到端测试（8 项：HTTP 流程、上下文、输出 2、不阻塞）
-npm install node-red
-cd ~/.node-red && npm install /path/to/node-red-contrib-arturo && cd -
-NODE_RED_HOME=~/.node-red node test/integration-node-red.js
+# 真实 Node-RED 端到端测试（4 项）：自动起一个临时 Node-RED，部署 HTTP 流程后逐项断言
+npm install node-red                       # 只有集成测试需要
+ARTURO_BIN=/path/to/arturo npm run test:integration
 ```
 
-本机实测结果：
+两组测试都会自己找 Arturo（节点设置 → `ARTURO_BIN` → `PATH` → 常见安装位置）；
+找不到时打印安装提示并跳过，不会失败。
+
+本机实测结果（Node 22 / Linux x64 / Node-RED 5.0.10 / Arturo 0.10.1-dev+43）：
 
 ```
-20/20 passed  (engine)      8/8 passed  (real Node-RED)
+29/29 passed  (engine)      4/4 passed  (real Node-RED)
 ```
 
 ---
@@ -415,12 +433,17 @@ NODE_RED_HOME=~/.node-red node test/integration-node-red.js
 然后按顺序给它一条路：节点属性里的 “Arturo 路径” → `ARTURO_BIN` 环境变量 → `PATH`。
 点节点里的 “检测” 按钮会列出每个候选来源和失败原因（比如 `PATH: arturo → not found`）。
 
+**Q: 为什么节点输出里没有我 `msg` 之外的东西 / 会不会只剩 `payload`？**
+不会。输出消息始终是完整的消息对象：脚本给 `msg` 赋字典时，以原消息为底、用脚本里的键覆盖；
+赋非字典值时只替换 `payload`。错误分支（输出 2）同样保留整条原消息。
+
 **Q: 脚本里 `print` 的东西去哪了？**
 默认写到 Node-RED 日志（`node.log`）。想拿它当数据用，请赋值给 `msg` 而不是 print。
 
 **Q: 为什么会话超时被杀？**
-脚本里可能有死循环，或在等交互输入（Arturo 的 `input` 在子进程里读不到 stdin，会一直等）。
-给 `input` 类脚本改设计，或调大超时。
+只有你把 “超时 (ms)” 设成了大于 `0` 的值才会被杀（默认 `0` = 不限制）。
+默认配置下脚本不会被超时杀掉，若脚本卡住，通常是死循环，或在等交互输入
+（Arturo 的 `input` 在子进程里读不到 stdin，会一直等）——可以给这类脚本加超时或用 `exit` 结束。
 
 **Q: 我能读 Node-RED 的 `msg.req` 里的东西吗？**
 可以读快照：`msg\req\query\id`、`msg\req\headers\host` 等；但**不能改**（写回时会被真实对象覆盖）。
@@ -437,17 +460,24 @@ NODE_RED_HOME=~/.node-red node test/integration-node-red.js
 
 ```
 node-red-contrib-arturo/
-├── nodes/arturo.js      节点运行时逻辑（消息编解码、上下文、输出路由、错误）
-├── nodes/arturo.html    编辑器界面 + 帮助
-├── lib/runner.js        子进程执行引擎（spawn/超时/杀进程/错误解析）
-├── lib/wrapper.js       生成被执行的 Arturo 包装脚本（行号映射）
-├── lib/serialize.js     msg ↔ JSON 的编码/解码（Buffer/Date/循环引用…）
-├── lib/message.js       输出消息规则、req/res 快照与还原
-├── lib/binary.js        运行时查找与探测（节点设置 / ARTURO_BIN / PATH / 常见安装位置）
-├── lib/limiter.js       并发信号量
-├── examples/flow.json   可直接导入的示例流程
-└── test/                引擎测试 + 真实 Node-RED 集成测试
+├── nodes/arturo.js              节点运行时逻辑（消息编解码、上下文、输出路由、错误）
+├── nodes/arturo.html            编辑器界面 + 帮助
+├── lib/runner.js                子进程执行引擎（spawn/超时/杀进程/错误解析）
+├── lib/wrapper.js               生成被执行的 Arturo 包装脚本（行号映射）
+├── lib/serialize.js             msg ↔ JSON 的编码/解码（Buffer/Date/循环引用…）
+├── lib/message.js               输出消息规则（始终完整消息）、req/res 快照与还原
+├── lib/binary.js                运行时查找与探测（节点设置 / ARTURO_BIN / PATH / 常见安装位置）
+├── lib/limiter.js               并发信号量
+├── examples/flow.json           可直接导入的示例流程（6 个）
+├── test/run-tests.js            `npm test`：输出规则 + 超时 + 真实 Arturo 引擎测试
+├── test/integration-node-red.js `npm run test:integration`：临时真实 Node-RED 端到端测试
+├── CHANGELOG.md                 更新日志
+└── README.md
 ```
+
+## 更新日志
+
+见 [CHANGELOG.md](CHANGELOG.md)。当前版本 **1.0.1**（默认超时 `0` = 不限制、输出始终是完整消息）。
 
 ## 许可
 
