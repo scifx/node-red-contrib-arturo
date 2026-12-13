@@ -17,7 +17,8 @@ const { encode, decode, SKIP } = require('../lib/serialize');
 const { normalizeMessage, restoreOpaque, snapshotRequest, snapshotResponse } = require('../lib/message');
 const Limiter = require('../lib/limiter');
 
-const DEFAULT_TIMEOUT = 10000;
+// 0 = no watchdog: the script may run as long as it needs.
+const DEFAULT_TIMEOUT = 0;
 
 module.exports = function (RED) {
   function ArturoNode(config) {
@@ -25,7 +26,10 @@ module.exports = function (RED) {
     const node = this;
 
     node.code = config.code || '';
-    node.timeout = Math.max(1, parseInt(config.timeout, 10) || DEFAULT_TIMEOUT);
+    // 0 (the default) disables the watchdog; negative / invalid values do too.
+    const configuredTimeout = parseInt(config.timeout, 10);
+    node.timeout =
+      Number.isFinite(configuredTimeout) && configuredTimeout > 0 ? configuredTimeout : DEFAULT_TIMEOUT;
     node.maxConcurrent = Math.max(0, parseInt(config.maxConcurrent, 10) || 0);
     node.binaryPath = String(config.binaryPath || '').trim();
     node.workdir = String(config.workdir || '').trim();
@@ -104,19 +108,29 @@ module.exports = function (RED) {
       }
     }
 
+    // A clone that NEVER shrinks the message down to its payload: the error
+    // branch must still emit a complete message object.
     function cloneMessage(msg) {
-      if (RED.util && typeof RED.util.cloneMessage === 'function') {
+      if (msg !== null && typeof msg === 'object' && RED.util && typeof RED.util.cloneMessage === 'function') {
         try {
           return RED.util.cloneMessage(msg);
         } catch (err) {
           /* fall through */
         }
       }
-      try {
-        return JSON.parse(JSON.stringify(msg));
-      } catch (err) {
-        return { payload: msg ? msg.payload : undefined };
+      if (msg !== null && typeof msg === 'object') {
+        try {
+          return JSON.parse(JSON.stringify(msg));
+        } catch (err) {
+          /* circular / non-JSON message: keep every top level key */
+        }
+        try {
+          return Object.assign({}, msg);
+        } catch (err) {
+          /* fall through */
+        }
       }
+      return { payload: msg === undefined || msg === null ? undefined : msg };
     }
 
     function outputCount() {
@@ -258,11 +272,11 @@ module.exports = function (RED) {
                 node.warn(`sends entry asked for output ${port + 1}, but the node only has ${count} outputs — sending on output 1`);
                 port = 0;
               }
-              const m = normalizeMessage(entry.msg, encMsg.value);
+              const m = normalizeMessage(entry.msg, encMsg.value, msg);
               if (m) groups[port].push(restoreOpaque(m, msg, encMsg.badKeys));
             }
           } else {
-            const m = normalizeMessage(out.msg, encMsg.value);
+            const m = normalizeMessage(out.msg, encMsg.value, msg);
             if (m) groups[0].push(restoreOpaque(m, msg, encMsg.badKeys));
           }
 
@@ -288,10 +302,14 @@ module.exports = function (RED) {
           }
 
           setStatus({ fill: 'red', shape: 'dot', text: shortErrorText(err) });
-          reportError(nodeErr);
 
+          // Send the error message *before* reporting the error, so that a
+          // Catch node (done(err) / node.error) always runs after output 2 has
+          // been produced.
           const count = outputCount();
           if (count > 1) {
+            // cloneMessage keeps every field; restoreOpaque puts the live
+            // msg.req / msg.res back so `http response` keeps working.
             const errMsg = restoreOpaque(cloneMessage(msg), msg, []);
             errMsg.error = {
               source: 'arturo',
@@ -312,6 +330,7 @@ module.exports = function (RED) {
             }
           }
 
+          reportError(nodeErr);
         })
         .finally(() => {
           limiter.release();
