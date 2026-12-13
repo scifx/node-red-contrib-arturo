@@ -3,6 +3,8 @@
 > 在 Node-RED 里用 [Arturo](https://arturo-lang.io) 语言处理消息的节点 —— 等价替换 `function` 节点，
 > 但脚本运行在**独立的子进程**里，**永远不会阻塞 Node-RED**。
 >
+> **版本**：1.0.1（变更见 [CHANGELOG.md](CHANGELOG.md)）
+>
 > **前置条件**：本机需要已安装 Arturo（`arturo --version` 能跑）。本节点不打包、也不下载二进制，
 > 默认用 `PATH` 上的 `arturo`，也可用 `ARTURO_BIN` 或节点属性指定绝对路径。
 
@@ -80,7 +82,7 @@ npm install -g /path/to/node-red-contrib-arturo
 
 ```bash
 cd ~/.node-red
-npm install /path/to/node-red-contrib-arturo-1.0.0.tgz
+npm install /path/to/node-red-contrib-arturo-1.0.1.tgz
 # 重启 node-red 即可
 ```
 
@@ -399,24 +401,27 @@ msg 到达
 
 ## 测试
 
-测试需要本机已装好 Arturo（`arturo --version` 能跑），否则测试会直接提示如何安装。
+测试分两组，都**不依赖任何第三方包**：
 
 ```bash
 cd node-red-contrib-arturo
 
-# 引擎测试（20 项：并行、超时、错误映射、类型保真、非阻塞证明…）
-npm test
+# 引擎测试（29 项）：输出规则 / 超时解析（不需要 Arturo）
+#   + examples/flow.json 全部 6 个示例、完整消息、超时、上下文、类型保真（需要 Arturo）
+ARTURO_BIN=/path/to/arturo npm test        # 不设 ARTURO_BIN 时也能跑，只是跳过需要 Arturo 的那部分
 
-# 真实 Node-RED 端到端测试（8 项：HTTP 流程、上下文、输出 2、不阻塞）
-npm install node-red
-cd ~/.node-red && npm install /path/to/node-red-contrib-arturo && cd -
-NODE_RED_HOME=~/.node-red node test/integration-node-red.js
+# 真实 Node-RED 端到端测试（4 项）：自动起一个临时 Node-RED，部署 HTTP 流程后逐项断言
+npm install node-red                       # 只有集成测试需要
+ARTURO_BIN=/path/to/arturo npm run test:integration
 ```
 
-本机实测结果：
+两组测试都会自己找 Arturo（节点设置 → `ARTURO_BIN` → `PATH` → 常见安装位置）；
+找不到时打印安装提示并跳过，不会失败。
+
+本机实测结果（Node 22 / Linux x64 / Node-RED 5.0.10 / Arturo 0.10.1-dev+43）：
 
 ```
-20/20 passed  (engine)      8/8 passed  (real Node-RED)
+29/29 passed  (engine)      4/4 passed  (real Node-RED)
 ```
 
 ---
@@ -455,17 +460,24 @@ NODE_RED_HOME=~/.node-red node test/integration-node-red.js
 
 ```
 node-red-contrib-arturo/
-├── nodes/arturo.js      节点运行时逻辑（消息编解码、上下文、输出路由、错误）
-├── nodes/arturo.html    编辑器界面 + 帮助
-├── lib/runner.js        子进程执行引擎（spawn/超时/杀进程/错误解析）
-├── lib/wrapper.js       生成被执行的 Arturo 包装脚本（行号映射）
-├── lib/serialize.js     msg ↔ JSON 的编码/解码（Buffer/Date/循环引用…）
-├── lib/message.js       输出消息规则、req/res 快照与还原
-├── lib/binary.js        运行时查找与探测（节点设置 / ARTURO_BIN / PATH / 常见安装位置）
-├── lib/limiter.js       并发信号量
-├── examples/flow.json   可直接导入的示例流程
-└── test/                引擎测试 + 真实 Node-RED 集成测试
+├── nodes/arturo.js              节点运行时逻辑（消息编解码、上下文、输出路由、错误）
+├── nodes/arturo.html            编辑器界面 + 帮助
+├── lib/runner.js                子进程执行引擎（spawn/超时/杀进程/错误解析）
+├── lib/wrapper.js               生成被执行的 Arturo 包装脚本（行号映射）
+├── lib/serialize.js             msg ↔ JSON 的编码/解码（Buffer/Date/循环引用…）
+├── lib/message.js               输出消息规则（始终完整消息）、req/res 快照与还原
+├── lib/binary.js                运行时查找与探测（节点设置 / ARTURO_BIN / PATH / 常见安装位置）
+├── lib/limiter.js               并发信号量
+├── examples/flow.json           可直接导入的示例流程（6 个）
+├── test/run-tests.js            `npm test`：输出规则 + 超时 + 真实 Arturo 引擎测试
+├── test/integration-node-red.js `npm run test:integration`：临时真实 Node-RED 端到端测试
+├── CHANGELOG.md                 更新日志
+└── README.md
 ```
+
+## 更新日志
+
+见 [CHANGELOG.md](CHANGELOG.md)。当前版本 **1.0.1**（默认超时 `0` = 不限制、输出始终是完整消息）。
 
 ## 许可
 
