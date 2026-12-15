@@ -35,6 +35,6 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://example.invalid/node-red-contrib-arturo.git"
+    "url": "git+https://github.com/scifx/node-red-contrib-arturo.git"
   }
 }
