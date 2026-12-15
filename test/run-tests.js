@@ -366,7 +366,7 @@ async function engineTests(binary) {
     assert.strictEqual(node.flowStore.get('counter'), 42);
   });
 
-  await test('Buffer round trip', async () => {
+  await test('flowUnset removes the key from the context store', async () => {\n    const node = makeNode({ code: '\\'flowUnset ++ "obsolete"\\nmsg\\\\payload: "deleted"', enableContext: true, binaryPath: binary.path });\n    node.flowStore.set('obsolete', 'old value');\n    await send(node, { _msgid: 'm8b', payload: null });\n    assert.strictEqual(node.flowStore.get('obsolete'), undefined);\n    assert.strictEqual(node.flowStore.keys().includes('obsolete'), false);\n  });\n\n  await test('Buffer round trip', async () => {
     const { groups } = await send(
       makeNode({ code: 'msg\\payload: #["__nrArturoType": "buffer" "base64": encode "hello"]', binaryPath: binary.path }),
       { _msgid: 'm9', payload: null }
