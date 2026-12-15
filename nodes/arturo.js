@@ -103,7 +103,7 @@ module.exports = function (RED) {
       }
       if (Array.isArray(toUnset)) {
         for (const key of toUnset) {
-          if (typeof key === 'string' && key) await maybe(ctx.set(key, undefined));
+          if (typeof key === 'string' && key) {\n            // Prefer the context store's delete API so the key is removed, not\n            // retained with an undefined value.\n            if (typeof ctx.delete === 'function') await maybe(ctx.delete(key));\n            else await maybe(ctx.set(key, undefined));\n          }
         }
       }
     }
